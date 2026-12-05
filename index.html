@@ -9,11 +9,11 @@
   :root { --bg:#090c13; --panel:#141926; --line:#262d42; --fg:#eef1f8; --dim:#8b95b2;
           --accent:#7fd1ff; --ok:#57d98a; --bad:#ff5d73; }
   * { box-sizing:border-box; }
-  html,body { margin:0; min-height:100%; background:var(--bg); color:var(--fg);
+  html,body { margin:0; height:100%; overflow:hidden; overscroll-behavior:none; background:var(--bg); color:var(--fg);
               font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-  .wrap { display:flex; gap:20px; padding:20px; justify-content:center; align-items:flex-start; }
-  .stagecol { flex:1 1 auto; min-width:0; display:flex; justify-content:center; }
-  .stage { position:relative; width:min(100%, calc((100vh - 40px) * var(--ar, 1.3333))); aspect-ratio:var(--ar, 1.3333);
+  .wrap { display:flex; gap:20px; padding:20px; justify-content:center; align-items:stretch; height:100vh; height:100dvh; }
+  .stagecol { flex:1 1 auto; min-width:0; min-height:0; display:flex; justify-content:center; align-items:center; }
+  .stage { position:relative; width:min(100%, calc((100dvh - 40px) * var(--ar, 1.3333))); aspect-ratio:var(--ar, 1.3333);
            background:radial-gradient(ellipse at 50% 40%, #131a2b, #05070c 75%); border:1px solid var(--line);
            border-radius:16px; overflow:hidden; }
   .stage video, .stage canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
@@ -27,7 +27,9 @@
   button.big { font:inherit; font-weight:700; font-size:17px; color:#06121c; background:var(--accent);
                border:0; border-radius:12px; padding:13px 22px; cursor:pointer; }
   button.big:disabled { opacity:.6; cursor:default; }
-  aside { flex:0 0 330px; display:flex; flex-direction:column; gap:12px; }
+  aside { flex:0 0 330px; display:flex; flex-direction:column; gap:12px; min-height:0; overflow-y:auto;
+          overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:0 4px 24px 0; }
+  aside > * { flex:none; }
   h1 { margin:0; font-size:24px; letter-spacing:.03em; }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:13px 15px; }
   .panel h3 { margin:0 0 9px; font-size:12px; font-weight:600; color:var(--dim); text-transform:uppercase; letter-spacing:.09em; }
@@ -74,7 +76,29 @@
   #focuspill button { padding:6px 14px; border-radius:20px; }
   .stage.pick { cursor:pointer; }
   [hidden] { display:none !important; }
-  @media (max-width:900px) { .wrap { flex-direction:column; align-items:stretch; } aside { flex:none; } .stage { width:100%; } }
+  @media (max-width:900px), (orientation:portrait) {
+    .wrap { flex-direction:column; gap:12px; padding:12px; }
+    .stagecol { flex:none; }
+    .stage { width:min(100%, calc(58dvh * var(--ar, 1.3333))); }
+    aside { flex:1 1 auto; padding-right:0; }
+  }
+  /* full screen: the camera fills the screen, keeping its shape so the anatomy stays lined up */
+  .stagecol.isfs { background:#000; }
+  .stagecol.fakefs { position:fixed; inset:0; z-index:50; }
+  .stagecol.isfs .stage { width:min(100vw, calc(100dvh * var(--ar, 1.3333))); border:0; border-radius:0; }
+  .stagecol:fullscreen { width:100vw; height:100vh; }
+  .stagecol:-webkit-full-screen { width:100vw; height:100vh; }
+  .ovbtn { position:absolute; z-index:6; font:inherit; font-weight:700; font-size:14px; color:var(--fg);
+           background:rgba(12,16,26,.82); border:1px solid var(--line); border-radius:10px; padding:8px 12px; cursor:pointer;
+           display:flex; align-items:center; gap:7px; backdrop-filter:blur(6px); }
+  .ovbtn:hover { border-color:var(--accent); }
+  #fsbtn { top:12px; right:12px; }
+  #fsbar { position:absolute; top:12px; left:12px; z-index:6; display:none; gap:8px; align-items:center;
+           max-width:calc(100% - 150px); }
+  #fsbar select { max-width:none; min-width:0; flex:1; font-size:15px; padding:8px 10px; background:rgba(12,16,26,.88); }
+  .isfs #fsbar { display:flex; }
+  .isfs #focuspill { display:none !important; }
+  #focuspill { max-width:calc(100% - 190px); }
 </style>
 </head>
 <body>
@@ -89,6 +113,11 @@
         <h2>X-RAY MIRROR</h2>
         <p>See the skull, brain and muscles inside your own head, tracked live through your camera. Hold a hand up to see its bones.</p>
         <button class="big" id="start">Start camera</button>
+      </div>
+      <button class="ovbtn" id="fsbtn" type="button" aria-label="Full screen"><span id="fsicon">⤢</span><span id="fstext">Full screen</span></button>
+      <div id="fsbar">
+        <select id="fspart" aria-label="Choose a part"></select>
+        <button class="resetbtn" id="fsreset" type="button">Reset</button>
       </div>
       <div id="focuspill" hidden><span id="fp_name"></span><button class="resetbtn" id="fp_reset" type="button">Reset</button></div>
     </div>
@@ -245,6 +274,9 @@ const TAG_COLOR = { "Skull": "#bfe3ff", "Eyes": "#fff3a8", "Brain": "#ff9fc0", "
     const o = document.createElement("option"); o.value = n; o.textContent = n; groups[label].appendChild(o);
   }
 }
+$("fspart").innerHTML = $("part").innerHTML;
+$("fspart").onchange = e => e.target.value ? showPick(e.target.value) : clearPick();
+$("fsreset").onclick = e => { e.stopPropagation(); clearPick(); };
 let picked = null;                                // the chosen part, or null when everything shows
 let before = null;                                // layer settings from before a part was chosen
 const pickedId = () => picked ? PART_ID[picked] : -1;
@@ -255,7 +287,7 @@ function showPick(text) {
   picked = text;
   const layer = PART_LAYER[text];
   S[layer] = true; S.labels = true; save(); syncUI();   // make sure the chosen part can be seen
-  $("part").value = text; $("partreset").disabled = false;
+  $("part").value = text; $("fspart").value = text; $("partreset").disabled = false;
   $("pc_title").textContent = text;
   $("pc_tag").textContent = d.tag; $("pc_tag").style.background = TAG_COLOR[d.tag] || "#bfe3ff";
   $("pc_what").textContent = d.what; $("pc_does").textContent = d.does; $("pc_fact").textContent = d.fact;
@@ -266,7 +298,7 @@ function showPick(text) {
 function clearPick() {
   if (picked && before) { Object.assign(S, before); save(); syncUI(); }   // put the layers back as they were
   picked = null; before = null;
-  $("part").value = ""; $("partreset").disabled = true;
+  $("part").value = ""; $("fspart").value = ""; $("partreset").disabled = true;
   $("partinfo").hidden = true; $("focuspill").hidden = true;
 }
 let hintUntil = 0;
@@ -284,9 +316,38 @@ function hitLabel(x, y) {
   }
   return best;
 }
+const stageCol = stage.parentElement;
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const inFs = () => !!fsEl() || stageCol.classList.contains("fakefs");
+function fsUI() {
+  const on = inFs();
+  stageCol.classList.toggle("isfs", on);
+  $("fsicon").textContent = on ? "⤡" : "⤢"; $("fstext").textContent = on ? "Exit" : "Full screen";
+  $("focuspill").hidden = !picked || !$("intro").hidden;
+  resize();
+}
+async function enterFs() {
+  try {
+    if (stageCol.requestFullscreen) await stageCol.requestFullscreen({ navigationUI: "hide" });
+    else if (stageCol.webkitRequestFullscreen) stageCol.webkitRequestFullscreen();
+    else throw new Error("no full screen");
+  } catch (e) { stageCol.classList.add("fakefs"); }
+  setTimeout(fsUI, 60);
+}
+function exitFs() {
+  if (stageCol.classList.contains("fakefs")) stageCol.classList.remove("fakefs");
+  else if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  setTimeout(fsUI, 60);
+}
+$("fsbtn").onclick = e => { e.stopPropagation(); inFs() ? exitFs() : enterFs(); };
+document.addEventListener("fullscreenchange", fsUI);
+document.addEventListener("webkitfullscreenchange", fsUI);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && stageCol.classList.contains("fakefs")) exitFs(); });
+
 function stagePoint(e) { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
 stage.addEventListener("click", e => {
-  if (!S.labels || e.target.closest("#intro, #focuspill")) return;
+  if (!S.labels || e.target.closest("#intro, #focuspill, #fsbtn, #fsbar")) return;
   const p = stagePoint(e), h = hitLabel(p.x, p.y);
   if (h && h.text !== picked) showPick(h.text);
 });
