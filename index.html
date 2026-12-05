@@ -3,7 +3,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="X-Ray Mirror">
 <title>X-Ray Mirror</title>
 <style>
   :root { --bg:#090c13; --panel:#141926; --line:#262d42; --fg:#eef1f8; --dim:#8b95b2;
@@ -84,7 +88,8 @@
   }
   /* full screen: the camera fills the screen, keeping its shape so the anatomy stays lined up */
   .stagecol.isfs { background:#000; }
-  .stagecol.fakefs { position:fixed; inset:0; z-index:50; }
+  .stagecol.fakefs { position:fixed; top:0; left:0; right:0; bottom:0; width:100vw; height:100vh; height:100dvh; z-index:50;
+                     padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .stagecol.isfs .stage { width:min(100vw, calc(100dvh * var(--ar, 1.3333))); border:0; border-radius:0; }
   .stagecol:fullscreen { width:100vw; height:100vh; }
   .stagecol:-webkit-full-screen { width:100vw; height:100vh; }
@@ -326,16 +331,18 @@ function fsUI() {
   $("focuspill").hidden = !picked || !$("intro").hidden;
   resize();
 }
-async function enterFs() {
+function enterFs() {
+  // Ask for real full screen, but never rely on it: iPad Safari may ignore the request or refuse it silently.
+  // If the page is not in full screen shortly after, the camera fills the whole window instead.
   try {
-    if (stageCol.requestFullscreen) await stageCol.requestFullscreen({ navigationUI: "hide" });
-    else if (stageCol.webkitRequestFullscreen) stageCol.webkitRequestFullscreen();
-    else throw new Error("no full screen");
-  } catch (e) { stageCol.classList.add("fakefs"); }
-  setTimeout(fsUI, 60);
+    const r = stageCol.requestFullscreen ? stageCol.requestFullscreen()
+            : stageCol.webkitRequestFullscreen ? stageCol.webkitRequestFullscreen() : null;
+    if (r && r.catch) r.catch(() => {});
+  } catch (e) {}
+  setTimeout(() => { if (!fsEl()) stageCol.classList.add("fakefs"); fsUI(); }, 400);
 }
 function exitFs() {
-  if (stageCol.classList.contains("fakefs")) stageCol.classList.remove("fakefs");
+  if (stageCol.classList.contains("fakefs") && !fsEl()) stageCol.classList.remove("fakefs");
   else if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
   else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
   setTimeout(fsUI, 60);
